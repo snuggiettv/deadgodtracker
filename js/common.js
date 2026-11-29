@@ -56,6 +56,11 @@
   const COL_TOTAL = COLLECTION.length || 717;
 
   const REP_PLUS_IDS = new Set([638, 639, 640, 641]);
+  // Speedrun rules allow a starting save that already has the daily and online achievements:
+  // Dedication, The Marathon, Broken Modem, Play Online, Win Online and Win Online Daily.
+  // A fresh tracker and a reset start with these done.
+  const STARTING_ACH = [325, 336, 354, 638, 639, 640];
+  const startingAch = () => Object.fromEntries(STARTING_ACH.map((id) => [id, 1]));
 
   // ---- achievements ----
   const ACHIEVEMENTS = window.DG_ACHIEVEMENTS_RAW.trim().split('\n').map((line) => {
@@ -121,7 +126,7 @@
   // ---- state ----
   function emptyState() {
     return {
-      v: 1, ach: {}, marks: {}, items: 0, itemsTotal: COL_TOTAL, repPlus: true, autoLink: true, updated: 0,
+      v: 1, ach: startingAch(), marks: {}, items: 0, itemsTotal: COL_TOTAL, repPlus: true, autoLink: true, updated: 0,
       current: null, // index of the character being played right now
       timer: emptyTimer(),
       splits: {}, // route step label -> timer ms when it was finished
@@ -253,7 +258,7 @@
   window.DG = {
     STORAGE_KEY, COLLECTION, COL_COLS: COL.cols, COL_ROWS: COL.rows, COL_PAGES: COL.pages.length, colCount, setCollected,
     CHARACTERS, BOSSES, ACHIEVEMENTS, ACH_BY_ID, CATEGORIES, MARK_RULES,
-    load, save, normalize, emptyState, emptyTimer, timerMs, timerStart, timerPause, fmtTime, onExternalChange, getMark, setMark, applyRules,
+    load, save, normalize, emptyState, STARTING_ACH, emptyTimer, timerMs, timerStart, timerPause, fmtTime, onExternalChange, getMark, setMark, applyRules,
     activeAchievements, stats, pct,
   };
 })();

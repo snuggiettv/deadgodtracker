@@ -11,8 +11,8 @@ window.DG_ROUTE = [
 Isaac – Greed | @isaac GR | Lucky Pennies and Special Shopkeepers. Unlocking Azazel early makes the first Mom run easy
 Challenge #3 Head Trauma | c3 | Ehwaz opens the way to Sheol after Mom's Heart
 Challenge #14 It's in the Cards | c14 | SMB Super Fan adds an extra HP up to the pool
-First Mom | a4 | Play Azazel
-Mom's Heart 1 | h1 | Azazel. Find 2 HP ups and take a red heart hit in the floor 6 and 7 boss fights to force a devil/angel room after Mom's Heart. Boss challenge rooms help
+First Mom | a4 a641 | Play Azazel
+Mom's Heart 1 | h1 | Azazel. Find 2 HP ups and take a red heart hit in the floor 6 and 7 boss fights to force a devil/angel room after Mom's Heart. Boss challenge rooms help. Across Mom's Heart 1 to 10, finish about 5 runs at Isaac (angel room, Cathedral) and 5 at Satan (devil room or Ehwaz on Womb II, Sheol) for The Polaroid and The Negative
 Mom's Heart 2 | h2 |
 Mom's Heart 3 | h3 |
 Mom's Heart 4 | h4 |
@@ -21,22 +21,22 @@ Mom's Heart 6 | h6 |
 Mom's Heart 7 | h7 |
 Mom's Heart 8 | h8 |
 Mom's Heart 9 | h9 |
-Mom's Heart 10 | h10 | 10 clean heart kills opens the Blue Womb
+Mom's Heart 10 | h10 a57 a78 | 10 clean heart kills opens the Blue Womb. The Polaroid (5 Isaac kills) and The Negative (5 Satan kills) should be done by now. Finish any missing Isaac or Satan kills before the Chest and Lamb runs
 Challenge #2 High Brow | c2 | Jera
 Challenge #6 Solar System | c6 | Perthro
 Challenge #9 Demo Man | c9 | Chaos Card, handy for Hush
 Challenge #17 Waka Waka | c17 | Death's Touch
 `],
   ['First marks', `
-Azazel – Hush | @azazel HU | Maw of the Void. First Hush. Skip Boss Rush here
-??? – Chest | @bluebaby BB | The D6. Skip Delirium for now
-Isaac – Lamb | @isaac LA | Mom's Knife and Missing Poster. Skip Boss Rush
+Azazel – Hush | @azazel HU | Maw of the Void. Hush 1 of 3 (reach It Lives! before 30:00). Skip Boss Rush here
+??? – Chest, Hush | @bluebaby BB HU | The D6, Fate and Fate's Reward. Hush 2 of 3. Skip Delirium for now
+Isaac – Lamb, Hush | @isaac LA HU a407 | Mom's Knife, Missing Poster and Fart Baby. Hush 3 of 3 opens A Secret Exit (the path to Mother). Skip Boss Rush
 Azazel – Forgotten, no Delirium | @azazel BR LA MS a390 | The Nail, Demon Baby and Mega Satan, plus The Forgotten
 Challenge #31 Backasswards | c31 | Kill Mega Satan at least once first. Lazarus buff
 Lazarus – Bethany, Lamb, no Boss Rush | @lazarus LA a404 | Bethany needs Mom's Heart on Hard without dying; after that you can revive freely. Pandora's Box helps Moving Box later
 Azazel – Chest | @azazel BB | Abaddon and Satanic Bible. Skip Delirium
 Azazel – Greed | @azazel GR | Unlocks Lilith. Unlock Magdalene now if you haven't
-Bethany – Lamb, Mother, no Hush | @bethany LA MO | You should have 3 Hush kills by now, so skip him. No Boss Rush
+Bethany – Lamb, Mother, no Hush | @bethany LA MO | A Secret Exit should be open from the 3 Hush kills, so skip Hush. No Boss Rush
 Eden – Chest, Beast | @eden BB BE | Blank Card, Eden's Soul/Blessing, Undefined
 `],
   ['Challenge block', `
@@ -171,11 +171,11 @@ Challenge #11 Glass Cannon | c11 |
 Challenge #24 PAY TO PLAY | c24 | Can be tough
 Challenge #25 Have a Heart | c25 |
 Challenge #41 Pica Run | c41 |
-Repentance+ online achievements | a638 a639 a640 a641 | Play online, win online, win an online daily. Speedrunners on PC start from a save that already has these
 Death Certificate | a636 |
 Dead God | a637 |
 `],
 ];
 
 // Goals D0ggy keeps in mind across every run (achievement ids), in the sheet's order.
-window.DG_SIDE_GOALS = [354, 336, 147, 82, 406, 64, 389, 27, 36, 148, 19, 545, 523, 324, 384, 382, 377, 378, 330, 138, 385, 366, 337, 326, 327, 24, 25, 23, 361, 386, 258];
+// Broken Modem and The Marathon are left out because the starting save already has them.
+window.DG_SIDE_GOALS = [147, 82, 406, 64, 389, 27, 36, 148, 19, 545, 523, 324, 384, 382, 377, 378, 330, 138, 385, 366, 337, 326, 327, 24, 25, 23, 361, 386, 258];
