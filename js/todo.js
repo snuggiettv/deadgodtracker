@@ -197,7 +197,9 @@
     const ds = doneSet(s);
     const nextSt = STEPS.find((st) => !st.optional && !ds.has(st.label));
     const next = nextSt ? { label: nextSt.label, chapter: nextSt.chapter, seg: Math.max(0, DG.timerMs(s) - prev) } : null;
-    return { done, next };
+    // the next few route steps after the live one (for the horizontal splits bar)
+    const upcoming = nextSt ? STEPS.slice(STEPS.indexOf(nextSt) + 1).filter((st) => !st.optional && !ds.has(st.label)).slice(0, 8).map((st) => ({ label: st.label, chapter: st.chapter })) : [];
+    return { done, next, upcoming };
   }
   function splitFor(s, label) {
     if (s.splits[label] == null) return null;

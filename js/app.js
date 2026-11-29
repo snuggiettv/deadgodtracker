@@ -332,6 +332,9 @@
       const pe = Math.min(600, Math.max(3, Math.round(+$('#ov-pageevery').value) || 12)); if (pe !== 12) p.set('pageevery', pe);
       if ($('#ov-missing').checked) p.set('missing', '1');
     }
+    const sb = views.includes('splitbar');
+    $('#ov-sb-wrap').style.display = sb ? '' : 'none'; $('#ov-sb-hint').style.display = sb ? '' : 'none';
+    if (sb) { const c = Math.min(12, Math.max(2, Math.round(+$('#ov-sbcount').value) || 6)); if (c !== 6) p.set('cells', c); }
     $('#ov-pin-wrap').style.display = $('#ov-pin-on').checked ? '' : 'none';
     const room = DG.sync.getRoom(); if (room && !withCode) p.set('watch', DG.sync.watchKey(room)); // read-only feed, never the room
     return base + 'overlay.html?' + p.toString() + (withCode ? '#code=' + DG.encode(state) : '');
@@ -345,7 +348,7 @@
     if (fr.dataset.src !== url) { fr.dataset.src = url; fr.src = url; }
   }
   $('#ov-views').addEventListener('change', renderOverlayBuilder);
-  ['#ov-pin-on', '#ov-pin', '#ov-pageevery', '#ov-missing', '#ov-cycle', '#ov-scale', '#ov-bg', '#ov-tainted', '#ov-timer'].forEach((s) => $(s).addEventListener('input', renderOverlayBuilder));
+  ['#ov-pin-on', '#ov-pin', '#ov-sbcount', '#ov-pageevery', '#ov-missing', '#ov-cycle', '#ov-scale', '#ov-bg', '#ov-tainted', '#ov-timer'].forEach((s) => $(s).addEventListener('input', renderOverlayBuilder));
   async function copy(text, msg) {
     try { await navigator.clipboard.writeText(text); toast(msg); } catch (_) { prompt('Copy this link:', text); }
   }
