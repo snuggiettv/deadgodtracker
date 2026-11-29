@@ -299,6 +299,7 @@
   function resetAll() {
     const synced = !!DG.sync.getRoom();
     const msg = 'Reset ALL progress (marks, achievements and items)?' +
+      '\n\nThe 6 daily and online achievements from the starting save stay done.' +
       (synced ? '\n\nSync is on, so your overlay and other devices will reset too.' : '') +
       '\n\nYou can undo for 15 seconds afterwards.';
     if (!confirm(msg)) return;
