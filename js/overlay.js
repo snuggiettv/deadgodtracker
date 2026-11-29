@@ -1,6 +1,7 @@
 /* Overlay page for OBS / Meld browser sources.
-   URL options: ?view=summary|bar|marks|remaining|next|timer|run|splits|items|colpage (comma-separate several to rotate) &cycle=15 &count=4 &timer=0 &scale=1.5 &bg=1 &tainted=0
+   URL options: ?view=summary|bar|marks|remaining|next|timer|run|splits|splitbar|items|colpage (comma-separate several to rotate) &cycle=15 &count=4 &timer=0 &scale=1.5 &bg=1 &tainted=0
    colpage: one collection page at a time in the in-game 20x6 layout, next page every &pageevery=12 seconds; &missing=1 shows only what's left.
+   splitbar: LiveSplit-style row of split cells left to right with the timer as the last cell; &cells=6 cells (default).
    &watch=<key> follows an editor's signed read-only feed; &page=1 shows the views stacked as a viewer page.
    Progress comes from this browser's saved state, a read-only feed, or a #code=... snapshot. */
 (function () {
@@ -8,7 +9,7 @@
   const DG = window.DG;
   const p = new URLSearchParams(location.search);
   // view can list several views (view=summary,splits,run); the overlay then rotates through them every `cycle` seconds.
-  const VIEWS = ['summary', 'bar', 'marks', 'remaining', 'next', 'timer', 'run', 'splits', 'items', 'colpage'];
+  const VIEWS = ['summary', 'bar', 'marks', 'remaining', 'next', 'timer', 'run', 'splits', 'splitbar', 'items', 'colpage'];
   const page = p.get('page') === '1';
   const views = (p.get('view') || (page ? 'summary,run,splits,next,marks' : 'summary')).split(',').filter((v) => VIEWS.includes(v));
   if (!views.length) views.push('summary');
@@ -89,11 +90,12 @@
   let lastPin = '';
   function renderPin() {
     if (!pin) return;
-    pinEl.hidden = view === 'timer'; // the Timer view already shows it
+    pinEl.hidden = view === 'timer' || (view === 'splitbar' && showBarTimer); // these views already show it
     const html = `<span class="lbl">DeadGod%</span><b class="tm ${state.timer.running ? 'on' : ''}">${tms()}</b>`;
     if (html !== lastPin) { lastPin = html; pinEl.innerHTML = html; }
   }
   const showTimer = p.get('timer') !== '0' && !pin; // with a pinned timer, views don't repeat it
+  const showBarTimer = p.get('timer') !== '0'; // the splits bar keeps its own timer cell (the pin hides on that view)
   const tms = () => DG.fmtTime(DG.timerMs(state));
   function timerRow() {
     if (!showTimer || (!state.timer.elapsed && !state.timer.running)) return '';
@@ -125,6 +127,23 @@
     return `<div class="panel splitv"><div class="title">Splits</div>
       <ul>${rows}${now}</ul>
       ${showTimer ? `<div class="stot"><span>Timer</span><b class="tm ${state.timer.running ? 'on' : ''}">${tms()}</b><i></i></div>` : ''}</div>`;
+  }
+
+  // Splits bar (LiveSplit-style, horizontal): finished steps, the live step, one step coming up, then the timer.
+  function splitBarView() {
+    if (!splitCache || splitCache.s !== state) splitCache = { s: state, t: DG.splits.table(state) };
+    const t = splitCache.t, n = Math.min(12, Math.max(2, +p.get('cells') || 6));
+    const live = Math.max(0, DG.timerMs(state) - (t.done.length ? t.done[t.done.length - 1].at : 0));
+    const ahead = t.next ? n - 1 : n; // cells left for past + upcoming steps
+    let up = Math.min(t.upcoming.length, 1), past = Math.min(t.done.length, ahead - up);
+    up = Math.min(t.upcoming.length, ahead - past); // fill spare cells with upcoming steps
+    const cell = (cls, label, time, sub) => `<div class="sb ${cls}"><span>${esc(label)}</span><b class="tm${cls === 'now' && state.timer.running ? ' on' : ''}">${time}</b>${sub != null ? `<i>${sub}</i>` : ''}</div>`;
+    const cells = t.done.slice(t.done.length - past).map((d) => cell('', d.label, ft(d.seg), ft(d.at)))
+      .concat(t.next ? [cell('now', t.next.label, ft(live), '')] : [])
+      .concat(t.upcoming.slice(0, up).map((u) => cell('up', u.label, '—', '')));
+    if (!cells.length) cells.push(cell('up', 'Route', '—', ''));
+    const tmCell = showBarTimer ? `<div class="sb stime"><span>${state.ach[637] ? 'Dead God' : 'DeadGod%'}</span><b class="tm ${state.timer.running ? 'on' : ''}">${tms()}</b></div>` : '';
+    return `<div class="splitbar">${cells.join('')}${tmCell}</div>`;
   }
 
   // Collection pages: found / total for each of the 6 in-game pages.
@@ -167,7 +186,7 @@
   function render(flash) {
     renderPin();
     const st = DG.stats(state);
-    const one = (v) => (v === 'bar' ? slim(st) : v === 'marks' ? marks() : v === 'remaining' ? remaining(st) : v === 'next' ? next() : v === 'timer' ? timerView() : v === 'run' ? runView(st) : v === 'splits' ? splitsView() : v === 'items' ? itemsView(st) : v === 'colpage' ? colPageView() : summary(st));
+    const one = (v) => (v === 'bar' ? slim(st) : v === 'marks' ? marks() : v === 'remaining' ? remaining(st) : v === 'next' ? next() : v === 'timer' ? timerView() : v === 'run' ? runView(st) : v === 'splits' ? splitsView() : v === 'splitbar' ? splitBarView() : v === 'items' ? itemsView(st) : v === 'colpage' ? colPageView() : summary(st));
     const html = waiting ? `<div class="panel"><div class="title">Dead God progress</div><p class="wait">Waiting for the next update from the runner…</p></div>`
       : page ? `<div class="pagehead"><span>Dead God progress</span><small>Live</small></div>` + views.map(one).join('') : one(view);
     if (html !== lastHtml) {

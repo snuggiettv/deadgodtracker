@@ -192,6 +192,7 @@
             <label class="chip"><input type="checkbox" name="ov-v" value="timer"> Timer only</label>
             <label class="chip"><input type="checkbox" name="ov-v" value="run"> This run (character + marks + timer)</label>
             <label class="chip"><input type="checkbox" name="ov-v" value="splits"> Splits</label>
+            <label class="chip"><input type="checkbox" name="ov-v" value="splitbar"> Splits bar (horizontal, timer at the end)</label>
             <label class="chip"><input type="checkbox" name="ov-v" value="items"> Collection progress</label>
             <label class="chip"><input type="checkbox" name="ov-v" value="colpage"> Collection page (icons, turns pages)</label>
           </div>
@@ -204,6 +205,10 @@
           <label class="inline">Turn the collection page every <input type="number" id="ov-pageevery" value="12" min="3" max="600" step="1" style="width:5em"> seconds</label>
           <label class="inline"><input type="checkbox" id="ov-missing"> Missing items only</label>
         </div>
+        <div class="row" id="ov-sb-wrap" style="display:none">
+          <label class="inline">Splits bar cells <input type="number" id="ov-sbcount" value="6" min="2" max="12" step="1" style="width:4em"></label>
+        </div>
+        <p class="hint" id="ov-sb-hint" style="display:none">The splits bar runs left to right like LiveSplit's horizontal layout: your finished steps (time for that step, run time under it), the step you're on in gold, the next one, then the timer. Put it along the top of the gameplay scene; at 6 cells it's about 1260 × 70 at scale 1 and shrinks to fit a narrower source.</p>
         <p class="hint" id="ov-col-hint" style="display:none">The collection page view is big: it suits a BRB, intermission or just-chatting scene, or a side panel (about 600 × 260 at scale 1). On the gameplay scene, <b>Collection progress</b> is the compact version.</p>
         <div class="row">
           <label class="inline"><input type="checkbox" id="ov-bg"> Dark backdrop (off = transparent)</label>
