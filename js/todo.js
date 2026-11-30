@@ -141,7 +141,7 @@
       return { id: r.id, title: r.chapter, note: '', items, total: counted.length, doneCount: counted.filter((t) => t.done).length };
     });
     const side = (window.DG_SIDE_GOALS || []).filter((id) => DG.ACH_BY_ID.has(id)).map((id) => achTask(s, id));
-    phases.push({ id: 'side', title: 'Side goals for every run', note: 'D0ggy keeps these in mind on every run instead of doing them at a fixed point.', items: side,
+    phases.push({ id: 'side', title: 'Side goals for every run', note: 'Goals to keep in mind on every run instead of doing them at a fixed point: The Polaroid and The Negative, then the ones D0ggy keeps in mind.', items: side,
       total: side.length, doneCount: side.filter((t) => t.done).length, side: true });
     phases[0].note = 'Route adapted from D0ggy\'s and neonomi\'s DeadGod% Repentance+ splits. Each step ticks itself off from your marks and achievements.';
     return phases;
