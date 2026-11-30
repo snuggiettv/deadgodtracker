@@ -489,12 +489,14 @@
     const go = t.ci != null && !t.done
       ? el('button', { class: 'go', textContent: 'Play →', title: 'Set as the character you are playing', onclick: () => { state.current = t.ci; commit(); showTab('run'); } })
       : t.tab ? el('button', { class: 'go', textContent: TAB_NAMES[t.tab] + ' →', onclick: () => showTab(t.tab) }) : null;
+    const checks = t.checks ? el('div', { class: 'tchecks' }, t.checks.map((c) => el('label', { class: 'tcheck' + (c.done ? ' on' : '') },
+      el('input', { type: 'checkbox', checked: c.done, dataset: { id: c.id }, title: 'Mark as unlocked' }), c.name))) : null;
     const sp = t.done ? DG.splits.splitFor(state, t.title) : null;
     const split = sp ? el('div', { class: 'tsplit', title: 'How long this step took you' }, fmt(sp.seg)) : null;
     return el('div', { class: 'task' + (t.done ? ' done' : '') + (t.locked ? ' locked' : '') + (t.optional ? ' optional' : '') }, cb,
       el('div', { class: 'tbody' },
         showPhase ? el('div', { class: 'tphase', textContent: t.phase }) : null,
-        el('div', { class: 'tt', textContent: t.title }), el('div', { class: 'td', textContent: t.detail })),
+        el('div', { class: 'tt', textContent: t.title }), el('div', { class: 'td', textContent: t.detail }), checks),
       split, prog, go);
   }
   const openPhases = new Set();

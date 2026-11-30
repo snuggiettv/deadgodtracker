@@ -21,7 +21,7 @@ Mom's Heart 6 | h6 |
 Mom's Heart 7 | h7 |
 Mom's Heart 8 | h8 |
 Mom's Heart 9 | h9 |
-Mom's Heart 10 | h10 a57 a78 | 10 clean heart kills opens the Blue Womb. The Polaroid (5 Isaac kills) and The Negative (5 Satan kills) should be done by now. Finish any missing Isaac or Satan kills before the Chest and Lamb runs
+Mom's Heart 10 | h10 | 10 clean heart kills opens the Blue Womb. The Polaroid and The Negative are side goals; get them before the Chest and Lamb runs
 Challenge #2 High Brow | c2 | Jera
 Challenge #6 Solar System | c6 | Perthro
 Challenge #9 Demo Man | c9 | Chaos Card, handy for Hush
@@ -177,5 +177,6 @@ Dead God | a637 |
 ];
 
 // Goals D0ggy keeps in mind across every run (achievement ids), in the sheet's order.
+// The Polaroid (5 Isaac kills) and The Negative (5 Satan kills) come first: get them during Mom's Heart 1-10.
 // Broken Modem and The Marathon are left out because the starting save already has them.
-window.DG_SIDE_GOALS = [147, 82, 406, 64, 389, 27, 36, 148, 19, 545, 523, 324, 384, 382, 377, 378, 330, 138, 385, 366, 337, 326, 327, 24, 25, 23, 361, 386, 258];
+window.DG_SIDE_GOALS = [57, 78, 147, 82, 406, 64, 389, 27, 36, 148, 19, 545, 523, 324, 384, 382, 377, 378, 330, 138, 385, 366, 337, 326, 327, 24, 25, 23, 361, 386, 258];

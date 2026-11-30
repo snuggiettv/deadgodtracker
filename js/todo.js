@@ -92,6 +92,7 @@
   function stepTask(s, st) {
     const parts = [];
     const missing = [];
+    const checks = []; // achievements in this step that can be ticked by hand
     for (const [bid, l] of st.marks) {
       const ok = DG.getMark(s, st.ci, BOSS_IDX[bid]) >= l;
       parts.push(ok);
@@ -100,9 +101,13 @@
     for (const id of st.achs) {
       if (!s.repPlus && id >= 638 && id <= 641) continue;
       const ok = has(s, id); parts.push(ok);
+      checks.push({ id, name: ach(id).name, done: ok });
       if (!ok && (st.marks.length || st.achs.length > 1)) missing.push(ach(id).name);
     }
-    if (st.heart) parts.push(heartDone(s, st.heart));
+    if (st.heart) {
+      const ok = heartDone(s, st.heart); parts.push(ok);
+      if (HEART_AT[st.heart]) checks.unshift({ id: HEART_AT[st.heart], name: ach(HEART_AT[st.heart]).name, done: ok });
+    }
     const stt = DG.stats(s);
     if (st.items) parts.push(stt.items >= stt.itemsTotal);
     const met = parts.filter(Boolean).length;
@@ -120,6 +125,8 @@
       }
     }
     if (parts.length > 1) t.progress = [met, parts.length];
+    // A step with several parts shows a checkbox for each achievement in it.
+    if (t.progress && checks.length) t.checks = checks;
     if (st.items) { t.progress = [stt.items, stt.itemsTotal]; t.tab = 'collection'; }
     if (!st.marks.length && !st.items && !st.heart && st.achs.length === 1) t.achId = st.achs[0];
     if (st.heart) t.achId = HEART_AT[st.heart];
@@ -134,7 +141,7 @@
       return { id: r.id, title: r.chapter, note: '', items, total: counted.length, doneCount: counted.filter((t) => t.done).length };
     });
     const side = (window.DG_SIDE_GOALS || []).filter((id) => DG.ACH_BY_ID.has(id)).map((id) => achTask(s, id));
-    phases.push({ id: 'side', title: 'Side goals for every run', note: 'D0ggy keeps these in mind on every run instead of doing them at a fixed point.', items: side,
+    phases.push({ id: 'side', title: 'Side goals for every run', note: 'Goals to keep in mind on every run instead of doing them at a fixed point: The Polaroid and The Negative, then the ones D0ggy keeps in mind.', items: side,
       total: side.length, doneCount: side.filter((t) => t.done).length, side: true });
     phases[0].note = 'Route adapted from D0ggy\'s and neonomi\'s DeadGod% Repentance+ splits. Each step ticks itself off from your marks and achievements.';
     return phases;
