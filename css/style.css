@@ -133,6 +133,9 @@ details.phase .pnote { color: var(--muted); font-size: .88rem; margin: 0 14px 8p
 .task.locked .tt::before { content: "🔒 "; }
 .task button.go { flex: none; padding: 4px 10px; font-size: .85rem; }
 .task input { flex: none; }
+.task .tchecks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: .86rem; }
+.task .tcheck { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.task .tcheck.on { color: var(--muted); }
 @media (max-width: 560px) { details.phase .pbar { display: none; } .task { flex-wrap: wrap; } .task .tprog { width: 100%; text-align: left; } }
 .room-label { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
 .room-code { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px; }
