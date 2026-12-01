@@ -448,6 +448,22 @@
     toast(`${b.name} ✓` + (added.length ? ` · unlocked ${added.map((id) => DG.ACH_BY_ID.get(id).name).join(', ')}` : ''),
       { label: 'Undo', run: () => replaceState(backup, 'Undone') }, 8000);
   }
+  // A boss checkbox on a To-do step: ticking sets that completion mark (never lowers it),
+  // unticking takes it back below the level the step needs.
+  function onMarkCheck(cb) {
+    const ci = +cb.dataset.ci, bi = +cb.dataset.bi, lvl = +cb.dataset.lvl, b = DG.BOSSES[bi];
+    const cur = DG.getMark(state, ci, bi);
+    const backup = JSON.parse(JSON.stringify(state));
+    if (cb.checked) {
+      const added = cur >= lvl ? [] : DG.setMark(state, ci, bi, lvl);
+      commit();
+      toast(`${DG.CHARACTERS[ci].name} – ${b.name} ✓` + (added.length ? ` · unlocked ${added.map((id) => DG.ACH_BY_ID.get(id).name).join(', ')}` : ''),
+        { label: 'Undo', run: () => replaceState(backup, 'Undone') }, 8000);
+    } else {
+      if (cur >= lvl) DG.setMark(state, ci, bi, b.id === 'greed' ? lvl - 1 : 0);
+      commit();
+    }
+  }
   function renderFocusCard() {
     const box = $('#todo-focus'), ci = state.current;
     box.hidden = ci == null;
@@ -492,7 +508,8 @@
       ? el('button', { class: 'go', textContent: 'Play →', title: 'Set as the character you are playing', onclick: () => { state.current = t.ci; commit(); showTab('run'); } })
       : t.tab ? el('button', { class: 'go', textContent: TAB_NAMES[t.tab] + ' →', onclick: () => showTab(t.tab) }) : null;
     const checks = t.checks ? el('div', { class: 'tchecks' }, t.checks.map((c) => el('label', { class: 'tcheck' + (c.done ? ' on' : '') },
-      el('input', { type: 'checkbox', checked: c.done, dataset: { id: c.id }, title: 'Mark as unlocked' }), c.name))) : null;
+      el('input', { type: 'checkbox', checked: c.done, dataset: c.mark ? { ci: c.mark.ci, bi: c.mark.bi, lvl: c.mark.l } : { id: c.id },
+        title: c.mark ? `Beat ${c.name}${c.mark.l === 2 && DG.BOSSES[c.mark.bi].id !== 'greed' ? ' on Hard' : ''}` : 'Mark as unlocked' }), c.name))) : null;
     const sp = t.done ? DG.splits.splitFor(state, t.title) : null;
     const split = sp ? el('div', { class: 'tsplit', title: 'How long this step took you' }, fmt(sp.seg)) : null;
     return el('div', { class: 'task' + (t.done ? ' done' : '') + (t.locked ? ' locked' : '') + (t.optional ? ' optional' : '') }, cb,
@@ -526,6 +543,7 @@
   }
   $('#tab-todo').addEventListener('change', (e) => {
     if (e.target.id === 'todo-show-done') return renderTodo();
+    if (e.target.dataset && e.target.dataset.bi != null) return onMarkCheck(e.target);
     onAchToggle(e);
   });
 
