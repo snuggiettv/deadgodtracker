@@ -345,8 +345,10 @@
     $('#ov-url').value = url;
     $('#dock-url').innerHTML = `<code>${base}</code>`;
     $('#ov-sync-note').textContent = DG.sync.getRoom() ? 'Sync is on, so this link follows your ticks from any device.' : 'Sync is off: this link only follows ticks made in the same browser (or an OBS dock).';
+    // The preview reads this browser's progress directly rather than the relay, so it costs no relay requests.
+    const prev = url.replace(/&watch=[\w-]+/, '');
     const fr = $('#ov-preview');
-    if (fr.dataset.src !== url) { fr.dataset.src = url; fr.src = url; }
+    if (fr.dataset.src !== prev) { fr.dataset.src = prev; fr.src = prev; }
   }
   $('#ov-views').addEventListener('change', renderOverlayBuilder);
   ['#ov-pin-on', '#ov-pin', '#ov-sbcount', '#ov-pageevery', '#ov-missing', '#ov-cycle', '#ov-scale', '#ov-bg', '#ov-tainted', '#ov-timer'].forEach((s) => $(s).addEventListener('input', renderOverlayBuilder));
@@ -544,7 +546,11 @@
       feed: true,
       getLocal: () => state,
       onRemote: (s) => { state = s; DG.save(state, true); renderAll(); },
-      onStatus: (st) => { $('#sync-status').textContent = { live: 'on', connecting: 'connecting…', offline: 'offline', error: 'error' }[st] || st; },
+      onStatus: (st) => {
+        const code = /^error (\d+)/.exec(st);
+        $('#sync-status').textContent = code ? (code[1] === '429' ? 'relay busy (429), retrying' : `relay error ${code[1]}, retrying`)
+          : { live: 'on', connecting: 'connecting…', offline: 'offline', error: 'error' }[st] || st;
+      },
     });
     // If the room has nothing newer after a moment, share this device's progress.
     setTimeout(() => sync && sync.seedIfNewer(state), 4000);
