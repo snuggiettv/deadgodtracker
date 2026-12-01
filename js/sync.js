@@ -34,35 +34,95 @@
   const validWatch = (w) => typeof w === 'string' && /^[A-Za-z0-9_-]{43}$/.test(w);
   function watchKey(room) { return b64u(roomKeys(room).publicKey); }
   const feedTopic = (watch) => 'deadgod-v-' + hex(nacl.hash(unb64u(watch))).slice(0, 32);
+  const postFeed = poster();
   function publishFeed(room, state) {
-    const body = state.updated + '.' + DG.encode(state);
-    const sig = b64u(nacl.sign.detached(te.encode(body), roomKeys(room).secretKey));
-    return fetch(RELAY + feedTopic(watchKey(room)), { method: 'POST', body: body + '.' + sig }).catch(() => {});
+    postFeed(RELAY + feedTopic(watchKey(room)), () => {
+      const body = state.updated + '.' + DG.encode(state);
+      return body + '.' + b64u(nacl.sign.detached(te.encode(body), roomKeys(room).secretKey));
+    });
   }
+  // Keeps a live subscription to an ntfy topic and hands each message text to onText.
+  // EventSource alone isn't enough for a browser source left running for hours: after an error
+  // response it closes for good, and some embedded browsers let it go quiet without an error.
+  // So this reopens a closed or silent stream (ntfy sends a keepalive about every 45 s) and also
+  // polls for the latest message every 30 s and whenever the page comes back, so a missed
+  // update (like the timer resuming) is picked up within seconds.
+  function subscribe(top, { onText, onStatus = () => {} }) {
+    let es = null, closed = false, lastSeen = 0;
+    const seen = () => { lastSeen = Date.now(); };
+    function handle(raw) {
+      let data; try { data = JSON.parse(raw); } catch (_) { return; }
+      if (data && data.event === 'message' && data.message) onText(data.message);
+    }
+    function open() {
+      if (closed) return;
+      if (es) es.close();
+      onStatus('connecting');
+      seen();
+      es = new EventSource(RELAY + top + '/sse?since=latest');
+      es.onopen = () => { seen(); onStatus('live'); };
+      es.onmessage = (e) => { seen(); handle(e.data); };
+      es.addEventListener('keepalive', seen);
+      es.addEventListener('open', seen);
+      es.onerror = () => onStatus(navigator.onLine === false ? 'offline' : 'connecting');
+    }
+    function poll() {
+      if (closed) return;
+      fetch(RELAY + top + '/json?poll=1&since=latest', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.text() : ''))
+        .then((t) => t.split('\n').forEach((line) => line.trim() && handle(line)))
+        .catch(() => {});
+    }
+    function check() {
+      if (closed) return;
+      if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) open();
+      poll();
+    }
+    open();
+    const timer = setInterval(check, 30000);
+    const wake = () => { if (!document.hidden) check(); };
+    window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', wake);
+    return {
+      close() {
+        closed = true; clearInterval(timer); if (es) es.close();
+        window.removeEventListener('online', check); document.removeEventListener('visibilitychange', wake);
+      },
+    };
+  }
+
+  // Posts a message, retrying a failed post (rate limit, network blip) until it lands or a newer one replaces it.
+  function poster() {
+    let retry = null;
+    return function post(url, makeBody, onResult = () => {}, tries = 0) {
+      clearTimeout(retry);
+      const body = makeBody();
+      return fetch(url, { method: 'POST', body })
+        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); onResult(true); })
+        .catch(() => {
+          onResult(false);
+          if (tries < 8) retry = setTimeout(() => post(url, makeBody, onResult, tries + 1), Math.min(60000, 5000 * 2 ** tries));
+        });
+    };
+  }
+
   // Follows a viewer feed. onRemote(state) gets each newer, correctly signed state.
   function watch(key, { onRemote, onStatus = () => {} }) {
     const pub = unb64u(key);
-    let es = null, newest = 0;
-    function open() {
-      onStatus('connecting');
-      es = new EventSource(RELAY + feedTopic(key) + '/sse?since=latest');
-      es.onopen = () => onStatus('live');
-      es.onmessage = (e) => {
-        let data; try { data = JSON.parse(e.data); } catch (_) { return; }
-        if (data.event !== 'message' || !data.message) return;
-        const j = data.message.lastIndexOf('.');
+    let newest = 0;
+    return subscribe(feedTopic(key), {
+      onStatus,
+      onText(msg) {
+        const j = msg.lastIndexOf('.');
         if (j < 1) return;
-        const body = data.message.slice(0, j);
+        const body = msg.slice(0, j);
         let ok = false;
-        try { ok = nacl.sign.detached.verify(te.encode(body), unb64u(data.message.slice(j + 1)), pub); } catch (_) { ok = false; }
+        try { ok = nacl.sign.detached.verify(te.encode(body), unb64u(msg.slice(j + 1)), pub); } catch (_) { ok = false; }
         if (!ok) return;
         const s = parse(body);
         if (s && s.updated > newest) { newest = s.updated; onRemote(s); }
-      };
-      es.onerror = () => onStatus(navigator.onLine === false ? 'offline' : 'connecting');
-    }
-    open();
-    return { close() { if (es) es.close(); } };
+      },
+    });
   }
 
   function parse(msg) {
@@ -76,26 +136,18 @@
   // onStatus('connecting' | 'live' | 'offline') reports the connection.
   // feed: also mirror each update to the signed read-only viewer feed (editors only).
   function connect(room, { onRemote, onStatus = () => {}, getLocal, feed = false }) {
-    let es = null, closed = false, remoteUpdated = 0, pending = null;
-    const status = (s) => onStatus(s);
-
-    function open() {
-      if (closed) return;
-      status('connecting');
-      es = new EventSource(RELAY + topic(room) + '/sse?since=latest');
-      es.onopen = () => status('live');
-      es.onmessage = (e) => {
-        let data; try { data = JSON.parse(e.data); } catch (_) { return; }
-        if (data.event !== 'message' || !data.message) return;
-        const s = parse(data.message);
+    let remoteUpdated = 0, pending = null;
+    const post = poster();
+    const sub = subscribe(topic(room), {
+      onStatus,
+      onText(msg) {
+        const s = parse(msg);
         if (!s) return;
         remoteUpdated = Math.max(remoteUpdated, s.updated);
         const local = getLocal ? getLocal() : null;
         if (!local || s.updated > local.updated) onRemote(s);
-      };
-      es.onerror = () => { status(navigator.onLine === false ? 'offline' : 'connecting'); };
-    }
-    open();
+      },
+    });
 
     return {
       // Publishes soon (batched), so a burst of ticks becomes one message.
@@ -104,9 +156,7 @@
         pending = setTimeout(() => {
           if (state.updated <= remoteUpdated) return;
           remoteUpdated = state.updated;
-          fetch(RELAY + topic(room), { method: 'POST', body: state.updated + '.' + DG.encode(state) })
-            .then((r) => status(r.ok ? 'live' : 'error'))
-            .catch(() => status('offline'));
+          post(RELAY + topic(room), () => state.updated + '.' + DG.encode(state), (ok) => onStatus(ok ? 'live' : 'error'));
           if (feed) publishFeed(room, state);
         }, delay);
       },
@@ -115,7 +165,7 @@
         if (state.updated > remoteUpdated && state.updated > 0) this.publish(state, 0);
         else if (feed && state.updated > 0) publishFeed(room, state); // make sure viewers have the latest after the relay forgets
       },
-      close() { closed = true; clearTimeout(pending); if (es) es.close(); },
+      close() { clearTimeout(pending); sub.close(); },
     };
   }
 
