@@ -45,10 +45,11 @@
   // EventSource alone isn't enough for a browser source left running for hours: after an error
   // response it closes for good, and some embedded browsers let it go quiet without an error.
   // So this reopens a closed or silent stream (ntfy sends a keepalive about every 45 s) and also
-  // polls for the latest message every 30 s and whenever the page comes back, so a missed
-  // update (like the timer resuming) is picked up within seconds.
+  // polls for the latest message every 2 minutes and whenever the page comes back, so a missed
+  // update (like the timer resuming) is still picked up. (Every request counts toward ntfy's
+  // per-IP rate limit, shared by all devices on the same network, so polling stays light.)
   function subscribe(top, { onText, onStatus = () => {} }) {
-    let es = null, closed = false, lastSeen = 0;
+    let es = null, closed = false, lastSeen = 0, checks = 0;
     const seen = () => { lastSeen = Date.now(); };
     function handle(raw) {
       let data; try { data = JSON.parse(raw); } catch (_) { return; }
@@ -75,33 +76,39 @@
     }
     function check() {
       if (closed) return;
-      if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) open();
-      poll();
+      if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) { open(); poll(); return; }
+      if (++checks % 4 === 0) poll();
     }
+    function wakeCheck() { if (closed) return; if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) open(); poll(); }
     open();
     const timer = setInterval(check, 30000);
-    const wake = () => { if (!document.hidden) check(); };
-    window.addEventListener('online', check);
+    const wake = () => { if (!document.hidden) wakeCheck(); };
+    window.addEventListener('online', wakeCheck);
     document.addEventListener('visibilitychange', wake);
     return {
       close() {
         closed = true; clearInterval(timer); if (es) es.close();
-        window.removeEventListener('online', check); document.removeEventListener('visibilitychange', wake);
+        window.removeEventListener('online', wakeCheck); document.removeEventListener('visibilitychange', wake);
       },
     };
   }
 
   // Posts a message, retrying a failed post (rate limit, network blip) until it lands or a newer one replaces it.
+  // A retry sends whatever the newest body is by then, and waits as long as the relay asks (Retry-After).
   function poster() {
     let retry = null;
     return function post(url, makeBody, onResult = () => {}, tries = 0) {
       clearTimeout(retry);
-      const body = makeBody();
-      return fetch(url, { method: 'POST', body })
-        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); onResult(true); })
+      let wait = 0;
+      return fetch(url, { method: 'POST', body: makeBody() })
+        .then((r) => {
+          if (r.ok) { onResult(true); return; }
+          wait = (+r.headers.get('Retry-After') || 0) * 1000;
+          throw new Error('HTTP ' + r.status);
+        })
         .catch(() => {
           onResult(false);
-          if (tries < 8) retry = setTimeout(() => post(url, makeBody, onResult, tries + 1), Math.min(60000, 5000 * 2 ** tries));
+          if (tries < 10) retry = setTimeout(() => post(url, makeBody, onResult, tries + 1), Math.min(120000, Math.max(wait, 5000 * 2 ** tries)));
         });
     };
   }

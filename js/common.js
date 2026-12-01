@@ -198,7 +198,9 @@
   try { channel = new BroadcastChannel('deadgod-tracker'); } catch (_) { /* old browser */ }
   // keepTime: store a state that came from another device without restamping it.
   function save(state, keepTime) {
-    if (!keepTime) state.updated = Date.now();
+    // Newest wins across devices, so a change must always stamp later than the state it was made on,
+    // even when this device's clock runs behind another's (otherwise its ticks and pauses get ignored).
+    if (!keepTime) state.updated = Math.max(Date.now(), (+state.updated || 0) + 1);
     if (state.ach[637] && state.timer && state.timer.running) timerPause(state); // the run ends when Dead God pops
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) { /* storage blocked */ }
     if (channel) channel.postMessage(state.updated);
