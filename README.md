@@ -27,11 +27,12 @@ Every To-do route step is a split: when a step ticks off while the timer is goin
 
 ### Cross-device sync (phone, Meld, any browser)
 Turn on **Sync between devices** under *Items & settings*. It creates a random room and sends each
-change as a short save code through [ntfy.sh](https://ntfy.sh), a free public relay with no account.
-Open the room link on your other devices; the overlay link includes the room too (`&room=…`).
+change as a short, signed save code through free public MQTT brokers ([HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/)
+and [EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker), both at once), with no account and no daily message cap.
+Open the room link on your other devices; overlay links carry only the read-only key (`&watch=…`).
 The newest change wins. Anyone with the room link can read and change your progress, so keep it private.
-ntfy.sh keeps the last message for about 12 hours and every device keeps its own copy, so nothing is lost
-when the relay forgets. The free relay has daily message limits; changes are batched to stay well under them.
+The brokers keep the latest update for devices that connect later, and every device keeps its own copy, so nothing is lost
+when a broker forgets. (Sync used ntfy.sh until December 2026, but its free daily message cap ran out on long run days.)
 
 Ticking a completion mark auto-ticks the achievements it unlocks (can be turned off in settings).
 
@@ -55,6 +56,6 @@ No code, data or art from other trackers is used.
 ## Viewer link (read-only)
 
 With sync on, *Copy viewer link* gives a page anyone can open to follow progress live without being able to change it.
-Editors post each update to a second ntfy topic, signed with an Ed25519 key derived from the room code
+Every update is signed with an Ed25519 key derived from the room code and posted to a topic named after the public key
 ([TweetNaCl](https://tweetnacl.js.org), public domain, in `js/vendor/`). The viewer link and the overlay link carry only the
 public key, so they can't be used to find the room or edit, and the viewer ignores anything not signed by an editor.

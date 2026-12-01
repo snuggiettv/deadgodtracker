@@ -1,11 +1,17 @@
-/* Cross-device sync through ntfy.sh, a free public pub/sub relay that needs no account.
-   Each "room" is a random, unguessable topic. Every save publishes the compact save code;
-   every device and overlay in the room subscribes and keeps whichever version is newest.
-   ntfy.sh keeps the last message for about 12 hours, and each device also keeps its own copy. */
+/* Cross-device sync through free public MQTT brokers (no account, no daily message cap).
+   Each "room" is a random, unguessable code. Every device derives an Ed25519 key pair from it;
+   updates go to one topic named after the public key, signed with the secret key, as
+   "<updated>.<save code>.<signature>". Editors (who know the room) and read-only viewers (who only
+   know the public key, from a &watch= link) subscribe to that topic and keep whichever correctly
+   signed version is newest. Anyone can see topics on a public broker, but without the room
+   nobody can post an update the tracker will accept.
+   Messages are retained, so a device that connects gets the latest one straight away, and each
+   device also keeps its own copy. Two brokers are used at once, so one being down doesn't matter.
+   (Sync used ntfy.sh until December 2026; its free daily message cap ran out during long runs.) */
 (function () {
   'use strict';
   const DG = window.DG;
-  const RELAY = 'https://ntfy.sh/';
+  const BROKERS = window.DG_BROKERS || ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   const ROOM_KEY = 'deadgod-tracker:room';
 
   const validRoom = (r) => typeof r === 'string' && /^[a-z0-9]{12,40}$/.test(r);
@@ -15,14 +21,9 @@
     const b = new Uint8Array(12); crypto.getRandomValues(b);
     return Array.from(b, (x) => x.toString(36).padStart(2, '0')).join('').slice(0, 20);
   }
-  const topic = (room) => 'deadgod-' + room;
 
-  // ---- read-only viewer feed ----
-  // Editors also post every update to a second topic, signed with an Ed25519 key derived from the room.
-  // A viewer link carries only the public key: it finds the feed topic from it and accepts only messages
-  // signed by an editor. It can't recover the room, so it can't edit, and anything else posted there is ignored.
   const nacl = window.nacl;
-  const te = new TextEncoder();
+  const te = new TextEncoder(), td = new TextDecoder();
   const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const hex = (bytes) => Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -33,104 +34,110 @@
   }
   const validWatch = (w) => typeof w === 'string' && /^[A-Za-z0-9_-]{43}$/.test(w);
   function watchKey(room) { return b64u(roomKeys(room).publicKey); }
-  const feedTopic = (watch) => 'deadgod-v-' + hex(nacl.hash(unb64u(watch))).slice(0, 32);
-  const postFeed = poster();
-  function publishFeed(room, state) {
-    postFeed(RELAY + feedTopic(watchKey(room)), () => {
-      const body = state.updated + '.' + DG.encode(state);
-      return body + '.' + b64u(nacl.sign.detached(te.encode(body), roomKeys(room).secretKey));
-    });
+  const feedTopic = (watch) => 'deadgod-tracker/v2/' + hex(nacl.hash(unb64u(watch))).slice(0, 32);
+
+  // ---- minimal MQTT 3.1.1 client over WebSocket (QoS 0 only) ----
+  const str = (s) => { const b = te.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+  function packet(type, body) {
+    const len = []; let n = body.length;
+    do { let d = n % 128; n = Math.floor(n / 128); if (n) d |= 128; len.push(d); } while (n);
+    const out = new Uint8Array(1 + len.length + body.length);
+    out[0] = type; out.set(len, 1); out.set(body, 1 + len.length);
+    return out;
   }
-  // Keeps a live subscription to an ntfy topic and hands each message text to onText.
-  // EventSource alone isn't enough for a browser source left running for hours: after an error
-  // response it closes for good, and some embedded browsers let it go quiet without an error.
-  // So this reopens a closed or silent stream (ntfy sends a keepalive about every 45 s) and also
-  // polls for the latest message every 2 minutes and whenever the page comes back, so a missed
-  // update (like the timer resuming) is still picked up. (Every request counts toward ntfy's
-  // per-IP rate limit, shared by all devices on the same network, so polling stays light.)
-  function subscribe(top, { onText, onStatus = () => {} }) {
-    let es = null, closed = false, lastSeen = 0, checks = 0;
-    const seen = () => { lastSeen = Date.now(); };
-    function handle(raw) {
-      let data; try { data = JSON.parse(raw); } catch (_) { return; }
-      if (data && data.event === 'message' && data.message) onText(data.message);
-    }
+  // One broker connection that stays up: reconnects with backoff, pings every 30 s and
+  // reconnects when the broker goes quiet (some embedded browsers drop sockets silently).
+  function brokerLink(url, { topic, onPayload, onChange }) {
+    let ws = null, closed = false, up = false, buf = new Uint8Array(0), lastIn = 0, tries = 0, retry = null, pid = 1;
+    let pending = null; // newest payload waiting to be published
+    const send = (p) => { try { ws.send(p); } catch (_) { /* reconnect will follow */ } };
+    function setUp(v) { if (up !== v) { up = v; onChange(); } }
     function open() {
       if (closed) return;
-      if (es) es.close();
-      onStatus('connecting');
-      seen();
-      es = new EventSource(RELAY + top + '/sse?since=latest');
-      es.onopen = () => { seen(); onStatus('live'); };
-      es.onmessage = (e) => { seen(); handle(e.data); };
-      es.addEventListener('keepalive', seen);
-      es.addEventListener('open', seen);
-      es.onerror = () => onStatus(navigator.onLine === false ? 'offline' : 'connecting');
+      try { ws = new WebSocket(url, 'mqtt'); } catch (_) { return later(); }
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        lastIn = Date.now();
+        const id = 'dgt' + Math.random().toString(36).slice(2, 14);
+        send(packet(0x10, [...str('MQTT'), 4, 0x02, 0, 60, ...str(id)]));
+      };
+      ws.onmessage = (e) => { lastIn = Date.now(); feed(new Uint8Array(e.data)); };
+      ws.onclose = () => { setUp(false); later(); };
+      ws.onerror = () => { try { ws.close(); } catch (_) { /* ignore */ } };
     }
-    function poll() {
+    function later() {
       if (closed) return;
-      fetch(RELAY + top + '/json?poll=1&since=latest', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.text() : ''))
-        .then((t) => t.split('\n').forEach((line) => line.trim() && handle(line)))
-        .catch(() => {});
-    }
-    function check() {
-      if (closed) return;
-      if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) { open(); poll(); return; }
-      if (++checks % 4 === 0) poll();
-    }
-    function wakeCheck() { if (closed) return; if (!es || es.readyState === 2 || Date.now() - lastSeen > 100000) open(); poll(); }
-    open();
-    const timer = setInterval(check, 30000);
-    const wake = () => { if (!document.hidden) wakeCheck(); };
-    window.addEventListener('online', wakeCheck);
-    document.addEventListener('visibilitychange', wake);
-    return {
-      close() {
-        closed = true; clearInterval(timer); if (es) es.close();
-        window.removeEventListener('online', wakeCheck); document.removeEventListener('visibilitychange', wake);
-      },
-    };
-  }
-
-  // Posts a message, retrying a failed post (rate limit, network blip) until it lands or a newer one replaces it.
-  // A retry sends whatever the newest body is by then, and waits as long as the relay asks (Retry-After).
-  function poster() {
-    let retry = null;
-    return function post(url, makeBody, onResult = () => {}, tries = 0) {
       clearTimeout(retry);
-      let wait = 0, code = 0;
-      return fetch(url, { method: 'POST', body: makeBody() })
-        .then((r) => {
-          if (r.ok) { onResult(true); return; }
-          code = r.status;
-          wait = (+r.headers.get('Retry-After') || 0) * 1000;
-          throw new Error('HTTP ' + r.status);
-        })
-        .catch(() => {
-          onResult(false, code);
-          if (tries < 10) retry = setTimeout(() => post(url, makeBody, onResult, tries + 1), Math.min(120000, Math.max(wait, 5000 * 2 ** tries)));
-        });
+      retry = setTimeout(open, Math.min(60000, 1000 * 2 ** tries++));
+    }
+    function feed(chunk) {
+      const all = new Uint8Array(buf.length + chunk.length); all.set(buf); all.set(chunk, buf.length);
+      let o = 0;
+      while (all.length - o >= 2) {
+        let len = 0, mul = 1, i = o + 1, b;
+        do { if (i >= all.length) { buf = all.slice(o); return; } b = all[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
+        if (all.length - i < len) break;
+        handle(all[o] >> 4, all[o] & 15, all.subarray(i, i + len));
+        o = i + len;
+      }
+      buf = all.slice(o);
+    }
+    function handle(type, flags, body) {
+      if (type === 2) { // CONNACK
+        if (body[1] !== 0) { try { ws.close(); } catch (_) { /* ignore */ } return; }
+        tries = 0; setUp(true);
+        const id = pid++ & 0xffff || 1;
+        send(packet(0x82, [id >> 8, id & 255, ...str(topic), 0]));
+        if (pending) { send(pending); pending = null; }
+      } else if (type === 3) { // PUBLISH
+        const tl = (body[0] << 8) | body[1];
+        let o = 2 + tl; if ((flags >> 1) & 3) o += 2;
+        onPayload(td.decode(body.subarray(o)));
+      }
+    }
+    open();
+    const ping = setInterval(() => {
+      if (closed || !ws) return;
+      if (ws.readyState === 1 && Date.now() - lastIn > 75000) { try { ws.close(); } catch (_) { /* ignore */ } return; }
+      if (ws.readyState === 1) send(new Uint8Array([0xc0, 0]));
+    }, 30000);
+    return {
+      get up() { return up; },
+      publish(text) { // retained, so a device that connects later gets it at once
+        const p = packet(0x31, [...str(topic), ...te.encode(text)]);
+        if (up) { send(p); pending = null; } else pending = p; // sent once connected
+      },
+      wake() { if (!closed && (!ws || ws.readyState > 1)) { clearTimeout(retry); tries = 0; open(); } },
+      close() { closed = true; clearTimeout(retry); clearInterval(ping); if (ws) try { ws.close(); } catch (_) { /* ignore */ } },
     };
   }
 
-  // Follows a viewer feed. onRemote(state) gets each newer, correctly signed state.
-  function watch(key, { onRemote, onStatus = () => {} }) {
-    const pub = unb64u(key);
+  // Follows the signed topic for a public key on every broker; onState gets each newer, correctly signed state.
+  function channel(key, { onState, onStatus = () => {} }) {
+    const pub = unb64u(key), topic = feedTopic(key);
     let newest = 0;
-    return subscribe(feedTopic(key), {
-      onStatus,
-      onText(msg) {
-        const j = msg.lastIndexOf('.');
-        if (j < 1) return;
-        const body = msg.slice(0, j);
-        let ok = false;
-        try { ok = nacl.sign.detached.verify(te.encode(body), unb64u(msg.slice(j + 1)), pub); } catch (_) { ok = false; }
-        if (!ok) return;
-        const s = parse(body);
-        if (s && s.updated > newest) { newest = s.updated; onRemote(s); }
-      },
-    });
+    const onPayload = (msg) => {
+      const j = msg.lastIndexOf('.');
+      if (j < 1) return;
+      const body = msg.slice(0, j);
+      let ok = false;
+      try { ok = nacl.sign.detached.verify(te.encode(body), unb64u(msg.slice(j + 1)), pub); } catch (_) { ok = false; }
+      if (!ok) return;
+      const s = parse(body);
+      if (s && s.updated > newest) { newest = s.updated; onState(s); }
+    };
+    const status = () => onStatus(links.some((l) => l.up) ? 'live' : navigator.onLine === false ? 'offline' : 'connecting');
+    const links = BROKERS.map((url) => brokerLink(url, { topic, onPayload, onChange: status }));
+    status();
+    const wake = () => { if (!document.hidden) links.forEach((l) => l.wake()); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    return {
+      get newest() { return newest; },
+      seen(updated) { newest = Math.max(newest, updated); },
+      publish(text) { links.forEach((l) => l.publish(text)); },
+      close() { links.forEach((l) => l.close()); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); },
+    };
   }
 
   function parse(msg) {
@@ -139,41 +146,42 @@
     const updated = +msg.slice(0, i);
     try { const s = DG.decode(msg.slice(i + 1)); s.updated = updated; return s; } catch (_) { return null; }
   }
+  function signed(room, state) {
+    const body = state.updated + '.' + DG.encode(state);
+    return body + '.' + b64u(nacl.sign.detached(te.encode(body), roomKeys(room).secretKey));
+  }
 
-  // Connects to a room. onRemote(state) runs for every newer state from another device.
+  // Read-only viewer: follows the feed for a public key. onRemote(state) gets each newer state.
+  function watch(key, { onRemote, onStatus = () => {} }) {
+    return channel(key, { onState: onRemote, onStatus });
+  }
+
+  // Editor: connects to a room. onRemote(state) runs for every newer state from another device.
   // onStatus('connecting' | 'live' | 'offline') reports the connection.
-  // feed: also mirror each update to the signed read-only viewer feed (editors only).
-  function connect(room, { onRemote, onStatus = () => {}, getLocal, feed = false }) {
-    let remoteUpdated = 0, pending = null;
-    const post = poster();
-    const sub = subscribe(topic(room), {
+  function connect(room, { onRemote, onStatus = () => {}, getLocal }) {
+    let pending = null;
+    const ch = channel(watchKey(room), {
       onStatus,
-      onText(msg) {
-        const s = parse(msg);
-        if (!s) return;
-        remoteUpdated = Math.max(remoteUpdated, s.updated);
+      onState(s) {
         const local = getLocal ? getLocal() : null;
         if (!local || s.updated > local.updated) onRemote(s);
       },
     });
-
     return {
       // Publishes soon (batched), so a burst of ticks becomes one message.
       publish(state, delay = 1200) {
         clearTimeout(pending);
         pending = setTimeout(() => {
-          if (state.updated <= remoteUpdated) return;
-          remoteUpdated = state.updated;
-          post(RELAY + topic(room), () => state.updated + '.' + DG.encode(state), (ok, code) => onStatus(ok ? 'live' : code ? 'error ' + code : 'offline'));
-          if (feed) publishFeed(room, state);
+          if (state.updated <= ch.newest) return;
+          ch.seen(state.updated);
+          ch.publish(signed(room, state));
         }, delay);
       },
-      // Shares local progress if the room has nothing newer (e.g. after the relay forgot it).
+      // Shares local progress if the room has nothing newer (e.g. after a broker forgot it).
       seedIfNewer(state) {
-        if (state.updated > remoteUpdated && state.updated > 0) this.publish(state, 0);
-        else if (feed && state.updated > 0) publishFeed(room, state); // make sure viewers have the latest after the relay forgets
+        if (state.updated > 0 && state.updated >= ch.newest) { ch.seen(state.updated); ch.publish(signed(room, state)); }
       },
-      close() { clearTimeout(pending); sub.close(); },
+      close() { clearTimeout(pending); ch.close(); },
     };
   }
 
