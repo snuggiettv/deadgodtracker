@@ -247,7 +247,17 @@
     });
   }
   render(false);
-  setInterval(() => { if (state.timer.running) render(false); }, 100);
+  // Tick the timer from a worker as well as the page: browsers (and OBS / Meld browser sources they
+  // treat as hidden) slow a hidden page's timers to about once a minute, which froze the overlay
+  // clock while the tracker page kept counting. Timer messages from a worker aren't slowed that way.
+  let lastTick = 0;
+  const tick = () => { const n = Date.now(); if (!state.timer.running || n - lastTick < 80) return; lastTick = n; render(false); };
+  setInterval(tick, 100);
+  try {
+    const src = 'setInterval(function(){postMessage(0)},100)';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = tick;
+  } catch (_) { /* no workers: the page timer above still runs */ }
   if (views.length > 1 && !page) {
     setInterval(() => {
       root.classList.add('fade');
