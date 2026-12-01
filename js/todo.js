@@ -96,7 +96,9 @@
     for (const [bid, l] of st.marks) {
       const ok = DG.getMark(s, st.ci, BOSS_IDX[bid]) >= l;
       parts.push(ok);
-      if (!ok) missing.push(bid === 'greed' ? (l === 2 ? 'Greedier' : 'Greed') : DG.BOSSES[BOSS_IDX[bid]].name);
+      const name = bid === 'greed' ? (l === 2 ? 'Greedier' : 'Greed') : DG.BOSSES[BOSS_IDX[bid]].name;
+      if (!ok) missing.push(name);
+      if (st.ci != null && st.ci >= 0) checks.push({ mark: { ci: st.ci, bi: BOSS_IDX[bid], l }, name, done: ok });
     }
     for (const id of st.achs) {
       if (!s.repPlus && id >= 638 && id <= 641) continue;
@@ -126,7 +128,8 @@
     }
     if (parts.length > 1) t.progress = [met, parts.length];
     // A step with several parts shows a checkbox for each achievement in it.
-    if (t.progress && checks.length) t.checks = checks;
+    // A boss kill step shows a checkbox for each mark even when it is the only part (e.g. Azazel – Hush).
+    if ((t.progress || st.marks.length) && checks.length) t.checks = checks;
     if (st.items) { t.progress = [stt.items, stt.itemsTotal]; t.tab = 'collection'; }
     if (!st.marks.length && !st.items && !st.heart && st.achs.length === 1) t.achId = st.achs[0];
     if (st.heart) t.achId = HEART_AT[st.heart];
