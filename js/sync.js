@@ -99,15 +99,16 @@
     let retry = null;
     return function post(url, makeBody, onResult = () => {}, tries = 0) {
       clearTimeout(retry);
-      let wait = 0;
+      let wait = 0, code = 0;
       return fetch(url, { method: 'POST', body: makeBody() })
         .then((r) => {
           if (r.ok) { onResult(true); return; }
+          code = r.status;
           wait = (+r.headers.get('Retry-After') || 0) * 1000;
           throw new Error('HTTP ' + r.status);
         })
         .catch(() => {
-          onResult(false);
+          onResult(false, code);
           if (tries < 10) retry = setTimeout(() => post(url, makeBody, onResult, tries + 1), Math.min(120000, Math.max(wait, 5000 * 2 ** tries)));
         });
     };
@@ -163,7 +164,7 @@
         pending = setTimeout(() => {
           if (state.updated <= remoteUpdated) return;
           remoteUpdated = state.updated;
-          post(RELAY + topic(room), () => state.updated + '.' + DG.encode(state), (ok) => onStatus(ok ? 'live' : 'error'));
+          post(RELAY + topic(room), () => state.updated + '.' + DG.encode(state), (ok, code) => onStatus(ok ? 'live' : code ? 'error ' + code : 'offline'));
           if (feed) publishFeed(room, state);
         }, delay);
       },
